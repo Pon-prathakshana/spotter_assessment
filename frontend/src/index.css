@@ -1,0 +1,104 @@
+@import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+}
+
+/* Custom sleek scrollbars for dark cockpit UI */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.4);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.5);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.7);
+}
+
+.maplibregl-popup-content {
+  background: #0f172a !important;
+  color: #f1f5f9 !important;
+  border: 1px solid rgba(148, 163, 184, 0.25) !important;
+  border-radius: 10px !important;
+  padding: 10px 12px !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45) !important;
+}
+
+.maplibregl-popup-tip {
+  border-top-color: #0f172a !important;
+  border-bottom-color: #0f172a !important;
+}
+
+.maplibregl-popup-close-button {
+  color: #94a3b8 !important;
+  font-size: 16px !important;
+  padding: 2px 6px !important;
+}
+
+@keyframes truck-drive-across {
+  0% {
+    transform: translateX(-110px);
+  }
+  100% {
+    transform: translateX(360px);
+  }
+}
+
+@keyframes truck-cab-bounce {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes road-dash-scroll {
+  0% {
+    transform: translateX(0px);
+  }
+  100% {
+    transform: translateX(-48px);
+  }
+}
+
+@keyframes wheel-rotate {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-truck-drive {
+  animation: truck-drive-across 2.6s cubic-bezier(0.42, 0, 0.58, 1) infinite;
+}
+
+.animate-truck-bounce {
+  animation: truck-cab-bounce 0.36s ease-in-out infinite;
+}
+
+.animate-road-scroll {
+  animation: road-dash-scroll 0.45s linear infinite;
+}
+
+.animate-wheel-spin {
+  animation: wheel-rotate 0.4s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
