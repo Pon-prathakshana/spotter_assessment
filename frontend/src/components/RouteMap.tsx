@@ -8,7 +8,7 @@ import Map, {
   type MapRef,
 } from 'react-map-gl/maplibre';
 import maplibregl from 'maplibre-gl';
-import { Compass, Layers, LocateFixed, MapPin, X } from 'lucide-react';
+import { Box, Compass, Layers, LocateFixed, MapPin, X } from 'lucide-react';
 import type {
   BasemapStyleId,
   Checkpoint,
@@ -79,11 +79,12 @@ function getHybridSatelliteStyle(): Promise<maplibregl.StyleSpecification> {
     hybridStylePromise = fetch('https://tiles.openfreemap.org/styles/liberty')
       .then((res) => res.json())
       .then((liberty: maplibregl.StyleSpecification) => {
-        // Keep roads (styled Google-Hybrid-style over satellite), waterways, boundaries, and all symbol/POI labels
+        // Keep roads (styled Google-Hybrid-style over satellite), 3D buildings, waterways, boundaries, and all symbol/POI labels
         const overlayLayers = (liberty.layers ?? [])
           .filter((layer) => {
             const id = String(layer.id);
             if (layer.type === 'symbol') return true;
+            if (id === 'building-3d') return true;
             if (id === 'boundary_country' || id === 'boundary_state') return true;
             if (id.startsWith('waterway_')) return true;
             if (
@@ -98,6 +99,13 @@ function getHybridSatelliteStyle(): Promise<maplibregl.StyleSpecification> {
           })
           .map((layer) => {
             const id = String(layer.id);
+            if (id === 'building-3d') {
+              const paint = { ...(layer.paint ?? {}) } as Record<string, unknown>;
+              paint['fill-extrusion-color'] = 'rgba(203, 213, 225, 0.9)';
+              paint['fill-extrusion-opacity'] = 0.72;
+              return { ...layer, minzoom: 13.5, paint } as maplibregl.LayerSpecification;
+            }
+
             if (layer.type === 'symbol') {
               const paint = { ...(layer.paint ?? {}) } as Record<string, unknown>;
               if (!id.includes('shield')) {
@@ -170,6 +178,128 @@ const VECTOR_STYLES: Record<'light' | 'dark', string> = {
   light: 'https://tiles.openfreemap.org/styles/liberty',
   dark: 'https://tiles.openfreemap.org/styles/dark',
 };
+
+const TERRAIN_SOURCE_ID = 'terrain-dem';
+const TERRAIN_HILLSHADE_LAYER_ID = 'terrain-hillshade';
+const DARK_BUILDINGS_LAYER_ID = 'building-3d-dark';
+const DEFAULT_3D_PITCH = 50;
+const DEFAULT_3D_BEARING = -12;
+const TERRAIN_EXAGGERATION = 1.6;
+
+function sync3DMapLayers(
+  map: maplibregl.Map,
+  enabled: boolean,
+  basemap: BasemapStyleId,
+): void {
+  if (!map.isStyleLoaded()) return;
+
+  if (enabled) {
+    if (!map.getSource(TERRAIN_SOURCE_ID)) {
+      map.addSource(TERRAIN_SOURCE_ID, {
+        type: 'raster-dem',
+        tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+        tileSize: 256,
+        maxzoom: 15,
+        encoding: 'terrarium',
+        attribution: 'Terrain &copy; AWS Open Data (Terrarium)',
+      });
+    }
+
+    if (!map.getLayer(TERRAIN_HILLSHADE_LAYER_ID)) {
+      const beforeId = map.getLayer('corridor-heatmap-layer')
+        ? 'corridor-heatmap-layer'
+        : undefined;
+      map.addLayer(
+        {
+          id: TERRAIN_HILLSHADE_LAYER_ID,
+          type: 'hillshade',
+          source: TERRAIN_SOURCE_ID,
+          paint: {
+            'hillshade-exaggeration': basemap === 'satellite' ? 0.38 : 0.32,
+            'hillshade-shadow-color': basemap === 'light' ? '#475569' : '#020617',
+            'hillshade-highlight-color': basemap === 'light' ? '#ffffff' : '#64748b',
+            'hillshade-accent-color': basemap === 'light' ? '#94a3b8' : '#1e293b',
+          },
+        },
+        beforeId,
+      );
+    } else {
+      map.setLayoutProperty(TERRAIN_HILLSHADE_LAYER_ID, 'visibility', 'visible');
+      map.setPaintProperty(
+        TERRAIN_HILLSHADE_LAYER_ID,
+        'hillshade-exaggeration',
+        basemap === 'satellite' ? 0.38 : 0.32,
+      );
+    }
+
+    map.setTerrain({ source: TERRAIN_SOURCE_ID, exaggeration: TERRAIN_EXAGGERATION });
+
+    map.setSky(
+      basemap === 'light'
+        ? {
+            'sky-color': '#60a5fa',
+            'horizon-color': '#e0f2fe',
+            'fog-color': '#e2e8f0',
+            'sky-horizon-blend': 0.5,
+            'horizon-fog-blend': 0.55,
+            'fog-ground-blend': 0.65,
+            'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.7, 10, 0.45, 14, 0.2],
+          }
+        : {
+            'sky-color': '#0b1930',
+            'horizon-color': '#1e3a5f',
+            'fog-color': '#0f172a',
+            'sky-horizon-blend': 0.55,
+            'horizon-fog-blend': 0.5,
+            'fog-ground-blend': 0.6,
+            'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 0.85, 10, 0.55, 14, 0.25],
+          },
+    );
+
+    if (map.getLayer('building-3d')) {
+      map.setLayoutProperty('building-3d', 'visibility', 'visible');
+    } else if (
+      basemap === 'dark' &&
+      map.getSource('openmaptiles') &&
+      !map.getLayer(DARK_BUILDINGS_LAYER_ID)
+    ) {
+      const beforeId = map.getLayer('corridor-heatmap-layer')
+        ? 'corridor-heatmap-layer'
+        : undefined;
+      map.addLayer(
+        {
+          id: DARK_BUILDINGS_LAYER_ID,
+          type: 'fill-extrusion',
+          source: 'openmaptiles',
+          'source-layer': 'building',
+          minzoom: 13.5,
+          filter: ['!', ['has', 'hide_3d']],
+          paint: {
+            'fill-extrusion-color': '#334155',
+            'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+            'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8],
+            'fill-extrusion-opacity': 0.82,
+          },
+        },
+        beforeId,
+      );
+    } else if (map.getLayer(DARK_BUILDINGS_LAYER_ID)) {
+      map.setLayoutProperty(DARK_BUILDINGS_LAYER_ID, 'visibility', 'visible');
+    }
+  } else {
+    map.setTerrain(null);
+    map.setSky({ 'atmosphere-blend': 0 });
+    if (map.getLayer(TERRAIN_HILLSHADE_LAYER_ID)) {
+      map.setLayoutProperty(TERRAIN_HILLSHADE_LAYER_ID, 'visibility', 'none');
+    }
+    if (map.getLayer('building-3d')) {
+      map.setLayoutProperty('building-3d', 'visibility', 'none');
+    }
+    if (map.getLayer(DARK_BUILDINGS_LAYER_ID)) {
+      map.setLayoutProperty(DARK_BUILDINGS_LAYER_ID, 'visibility', 'none');
+    }
+  }
+}
 
 function emptyFC(): GeoJSON.FeatureCollection {
   return { type: 'FeatureCollection', features: [] };
@@ -367,13 +497,18 @@ export const RouteMap: React.FC<RouteMapProps> = ({
   onPickMapPoint,
 }) => {
   const mapRef = useRef<MapRef | null>(null);
-  // Default to Google-Maps-style Hybrid Satellite with street & POI labels
+  // Default to Google-Maps-style Hybrid Satellite with street & POI labels + 3D terrain/buildings
   const [basemap, setBasemap] = useState<BasemapStyleId>('satellite');
+  const [is3D, setIs3D] = useState<boolean>(true);
   const [hybridStyle, setHybridStyle] = useState<maplibregl.StyleSpecification>(
     FALLBACK_SATELLITE_STYLE,
   );
   const [layersMenuOpen, setLayersMenuOpen] = useState(false);
   const [pinnedPoint, setPinnedPoint] = useState<{ lat: number; lon: number } | null>(null);
+  const is3DRef = useRef(is3D);
+  is3DRef.current = is3D;
+  const basemapRef = useRef(basemap);
+  basemapRef.current = basemap;
 
   useEffect(() => {
     void getHybridSatelliteStyle().then((st) => {
@@ -412,6 +547,34 @@ export const RouteMap: React.FC<RouteMapProps> = ({
       }
       map.addImage(imgId, buildTruckSpriteImageData(profile), { pixelRatio: 2 });
     }
+
+    sync3DMapLayers(map, is3DRef.current, basemapRef.current);
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current?.getMap();
+    if (!map) return;
+    if (map.isStyleLoaded()) {
+      sync3DMapLayers(map, is3D, basemap);
+    }
+  }, [is3D, basemap, hybridStyle]);
+
+  const handleToggle3D = useCallback(() => {
+    setIs3D((prev) => {
+      const next = !prev;
+      const map = mapRef.current?.getMap();
+      if (map) {
+        if (map.isStyleLoaded()) {
+          sync3DMapLayers(map, next, basemapRef.current);
+        }
+        map.easeTo({
+          pitch: next ? DEFAULT_3D_PITCH : 0,
+          bearing: next ? DEFAULT_3D_BEARING : 0,
+          duration: 650,
+        });
+      }
+      return next;
+    });
   }, []);
 
   const altRoutesFC = useMemo<GeoJSON.FeatureCollection>(
@@ -543,8 +706,8 @@ export const RouteMap: React.FC<RouteMapProps> = ({
     if (!bounds.isEmpty()) {
       map.fitBounds(bounds, {
         padding: { top: 80, bottom: 185, left: 60, right: 60 },
-        pitch: 0,
-        bearing: 0,
+        pitch: is3DRef.current ? DEFAULT_3D_PITCH : 0,
+        bearing: is3DRef.current ? DEFAULT_3D_BEARING : 0,
         duration: 800,
       });
     }
@@ -555,10 +718,12 @@ export const RouteMap: React.FC<RouteMapProps> = ({
     if (!map || !syncTruckCamera || !truckTelemetry) return;
     map.easeTo({
       center: [truckTelemetry.lon, truckTelemetry.lat],
-      zoom: Math.max(map.getZoom(), 7.8),
+      zoom: Math.max(map.getZoom(), is3D ? 8.2 : 7.8),
+      pitch: is3D ? 55 : 0,
+      bearing: is3D ? truckTelemetry.bearing : 0,
       duration: 240,
     });
-  }, [syncTruckCamera, truckTelemetry]);
+  }, [syncTruckCamera, truckTelemetry, is3D]);
 
   useEffect(() => {
     const map = mapRef.current?.getMap();
@@ -613,10 +778,11 @@ export const RouteMap: React.FC<RouteMapProps> = ({
           longitude: -96.5,
           latitude: 39.5,
           zoom: 4.1,
-          pitch: 0,
-          bearing: 0,
+          pitch: DEFAULT_3D_PITCH,
+          bearing: DEFAULT_3D_BEARING,
         }}
         maxZoom={19}
+        maxPitch={80}
         interactiveLayerIds={[
           'alt-routes-layer',
           'checkpoints-layer',
@@ -625,14 +791,20 @@ export const RouteMap: React.FC<RouteMapProps> = ({
         onLoad={handleStyleLoad}
         onStyleData={() => {
           const m = mapRef.current?.getMap();
-          if (m && m.isStyleLoaded() && !m.hasImage(`truck-${truckType}`)) {
+          if (!m || !m.isStyleLoaded()) return;
+          if (!m.hasImage(`truck-${truckType}`)) {
             handleStyleLoad();
+          } else if (
+            is3DRef.current &&
+            (!m.getSource(TERRAIN_SOURCE_ID) || !m.getTerrain())
+          ) {
+            sync3DMapLayers(m, is3DRef.current, basemapRef.current);
           }
         }}
         onClick={handleMapClick}
         style={{ width: '100%', height: '100%' }}
       >
-        <NavigationControl position="bottom-right" showCompass={false} />
+        <NavigationControl position="bottom-right" showCompass visualizePitch />
 
         {/* 4D Weather Heatmap Layer */}
         <Source id="heatmap-source" type="geojson" data={heatmapFC}>
@@ -893,8 +1065,22 @@ export const RouteMap: React.FC<RouteMapProps> = ({
         </div>
       </div>
 
-      {/* Top-right Sync to Truck ETA & Layers Controls */}
+      {/* Top-right 3D Toggle, Sync to Truck ETA & Layers Controls */}
       <div className="absolute right-3 top-3 z-30 flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={handleToggle3D}
+          title={is3D ? 'Switch to 2D flat map' : 'Switch to 3D terrain & buildings map'}
+          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold shadow-xl backdrop-blur-md transition ${
+            is3D
+              ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400/40'
+              : 'border-slate-700 bg-slate-950/92 text-slate-200 hover:text-white'
+          }`}
+        >
+          <Box className="h-3.5 w-3.5" />
+          {is3D ? '3D' : '2D'}
+        </button>
+
         <button
           type="button"
           onClick={onToggleSyncTruckCamera}
@@ -967,8 +1153,8 @@ export const RouteMap: React.FC<RouteMapProps> = ({
             if (!bounds.isEmpty()) {
               map.fitBounds(bounds, {
                 padding: { top: 80, bottom: 185, left: 60, right: 60 },
-                pitch: 0,
-                bearing: 0,
+                pitch: is3DRef.current ? DEFAULT_3D_PITCH : 0,
+                bearing: is3DRef.current ? DEFAULT_3D_BEARING : 0,
                 duration: 650,
               });
             }

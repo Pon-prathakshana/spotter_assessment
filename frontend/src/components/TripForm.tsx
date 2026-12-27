@@ -53,14 +53,18 @@ const PlaceAutocompleteInput: React.FC<PlaceInputProps> = ({
 }) => {
   const [suggestions, setSuggestions] = useState<GeoLocation[]>([]);
   const [open, setOpen] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
   const [searching, setSearching] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const skipNextFetchRef = useRef(false);
+  const isFocusedRef = useRef(false);
+  isFocusedRef.current = isFocused;
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
+        setIsFocused(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -68,6 +72,9 @@ const PlaceAutocompleteInput: React.FC<PlaceInputProps> = ({
   }, []);
 
   useEffect(() => {
+    if (!isFocused) {
+      return;
+    }
     if (skipNextFetchRef.current) {
       skipNextFetchRef.current = false;
       return;
@@ -85,7 +92,9 @@ const PlaceAutocompleteInput: React.FC<PlaceInputProps> = ({
       try {
         const res = await geocodePlaces(trimmed, controller.signal);
         setSuggestions(res);
-        setOpen(res.length > 0);
+        if (isFocusedRef.current) {
+          setOpen(res.length > 0);
+        }
       } catch {
         // Ignore abort errors
       } finally {
@@ -97,7 +106,7 @@ const PlaceAutocompleteInput: React.FC<PlaceInputProps> = ({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [value]);
+  }, [value, isFocused]);
 
   return (
     <div ref={containerRef} className="relative">
@@ -109,8 +118,18 @@ const PlaceAutocompleteInput: React.FC<PlaceInputProps> = ({
         <input
           type="text"
           value={value}
-          onChange={(e) => onChangeText(e.target.value)}
-          onFocus={() => suggestions.length > 0 && setOpen(true)}
+          onChange={(e) => {
+            setIsFocused(true);
+            onChangeText(e.target.value);
+          }}
+          onFocus={() => {
+            setIsFocused(true);
+            if (suggestions.length > 0) setOpen(true);
+          }}
+          onBlur={() => {
+            setIsFocused(false);
+            setOpen(false);
+          }}
           placeholder={placeholder}
           required
           className="w-full rounded-lg border border-slate-700/80 bg-slate-900/90 px-3 py-1.5 pr-8 text-xs text-slate-100 placeholder-slate-500 transition focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400/50"

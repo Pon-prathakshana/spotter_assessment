@@ -48,57 +48,100 @@
   padding: 2px 6px !important;
 }
 
-@keyframes truck-drive-across {
-  0% {
-    transform: translateX(-110px);
-  }
-  100% {
-    transform: translateX(360px);
-  }
+/* YZA Voku-inspired orbital loading animation */
+:root {
+  --yza-ease-out-quart: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --yza-ease-out-expo: cubic-bezier(0.19, 1, 0.22, 1);
 }
 
-@keyframes truck-cab-bounce {
-  0%,
-  100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-2px);
-  }
+.yza-overlay {
+  transition: opacity 0.48s var(--yza-ease-out-quart);
 }
 
-@keyframes road-dash-scroll {
-  0% {
-    transform: translateX(0px);
-  }
-  100% {
-    transform: translateX(-48px);
-  }
-}
-
-@keyframes wheel-rotate {
-  0% {
+@keyframes yza-orbit {
+  from {
     transform: rotate(0deg);
   }
-  100% {
+  to {
     transform: rotate(360deg);
   }
 }
 
-.animate-truck-drive {
-  animation: truck-drive-across 2.6s cubic-bezier(0.42, 0, 0.58, 1) infinite;
+@keyframes yza-counter-orbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-360deg);
+  }
 }
 
-.animate-truck-bounce {
-  animation: truck-cab-bounce 0.36s ease-in-out infinite;
+@keyframes yza-triptych-drift {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-16%);
+  }
 }
 
-.animate-road-scroll {
-  animation: road-dash-scroll 0.45s linear infinite;
+@keyframes yza-slot-in {
+  from {
+    transform: translateY(115%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0%);
+    opacity: 1;
+  }
 }
 
-.animate-wheel-spin {
-  animation: wheel-rotate 0.4s linear infinite;
-  transform-box: fill-box;
-  transform-origin: center;
+@keyframes yza-slot-out {
+  from {
+    transform: translateY(0%);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-115%);
+    opacity: 0;
+  }
+}
+
+.yza-ring {
+  animation: yza-orbit 60s linear infinite;
+  will-change: transform;
+}
+
+.yza-thumb-pos {
+  transition:
+    left 0.9s var(--yza-ease-out-expo),
+    top 0.9s var(--yza-ease-out-expo),
+    transform 0.85s var(--yza-ease-out-expo),
+    opacity 0.52s var(--yza-ease-out-quart);
+  will-change: left, top, transform, opacity;
+}
+
+.yza-thumb-upright {
+  animation: yza-counter-orbit 60s linear infinite;
+  will-change: transform;
+}
+
+.yza-triptych-pan {
+  animation: yza-triptych-drift 10s var(--yza-ease-out-quart) infinite alternate;
+  will-change: transform;
+}
+
+.yza-slot-mask {
+  overflow: hidden;
+  display: inline-block;
+  height: 1.25em;
+  line-height: 1.25em;
+}
+
+.yza-slot-enter {
+  animation: yza-slot-in 0.48s var(--yza-ease-out-quart) both;
+}
+
+.yza-slot-exit {
+  animation: yza-slot-out 0.48s var(--yza-ease-out-quart) both;
 }

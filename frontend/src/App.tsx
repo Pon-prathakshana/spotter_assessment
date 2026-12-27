@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -21,8 +21,8 @@ import { RiskRulesModal } from './components/RiskRulesModal';
 import { RouteCards } from './components/RouteCards';
 import { RouteComparisonDrawer } from './components/RouteComparisonDrawer';
 import { RouteMap } from './components/RouteMap';
+import { RouteOrbitalLoader } from './components/RouteOrbitalLoader';
 import { TripForm } from './components/TripForm';
-import { TruckLoadingOverlay } from './components/TruckLoadingOverlay';
 import { WhatIfControls } from './components/WhatIfControls';
 import type {
   Checkpoint,
@@ -54,6 +54,12 @@ export function App() {
   const [selectedRouteId, setSelectedRouteId] = useState<string>('');
   const [selectedCheckpoint, setSelectedCheckpoint] = useState<Checkpoint | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
+  const [orbitalLoaderVisible, setOrbitalLoaderVisible] = useState<boolean>(false);
+  const [loaderRoutePair, setLoaderRoutePair] = useState<{
+    origin: string;
+    destination: string;
+  }>({ origin: '', destination: '' });
+  const loaderHideTimerRef = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedBrief, setCopiedBrief] = useState<boolean>(false);
 
@@ -76,11 +82,22 @@ export function App() {
     seq: number;
   } | null>(null);
 
-  const handlePlanTrip = useCallback(async (req: PlanRouteRequest) => {
+  const handlePlanTrip = useCallback(async (req: PlanRouteRequest, showOverlay = true) => {
+    if (loaderHideTimerRef.current !== null) {
+      window.clearTimeout(loaderHideTimerRef.current);
+      loaderHideTimerRef.current = null;
+    }
+
     setLoading(true);
     setError(null);
     setIsPlaying(false);
     setSelectedCheckpoint(null);
+
+    const startedAt = Date.now();
+    if (showOverlay) {
+      setLoaderRoutePair({ origin: req.origin, destination: req.destination });
+      setOrbitalLoaderVisible(true);
+    }
 
     try {
       const res = await planTrip(req);
@@ -92,7 +109,28 @@ export function App() {
       setError(err instanceof Error ? err.message : 'Unable to plan route.');
     } finally {
       setLoading(false);
+      if (showOverlay) {
+        const elapsed = Date.now() - startedAt;
+        const minDurationMs = 2200;
+        const remaining = Math.max(0, minDurationMs - elapsed);
+        if (remaining > 0) {
+          loaderHideTimerRef.current = window.setTimeout(() => {
+            loaderHideTimerRef.current = null;
+            setOrbitalLoaderVisible(false);
+          }, remaining);
+        } else {
+          setOrbitalLoaderVisible(false);
+        }
+      }
     }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (loaderHideTimerRef.current !== null) {
+        window.clearTimeout(loaderHideTimerRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -100,16 +138,19 @@ export function App() {
     initialDeparture.setMinutes(0, 0, 0);
     initialDeparture.setHours(initialDeparture.getHours() + 1);
 
-    void handlePlanTrip({
-      origin: 'Chicago, IL',
-      destination: 'Denver, CO',
-      departure_time: initialDeparture.toISOString(),
-      load_weight_lbs: 36000,
-      sample_interval_miles: 25,
-      weather_mode: 'live',
-      empty_high_profile: false,
-      include_hos_breaks: false,
-    });
+    void handlePlanTrip(
+      {
+        origin: 'Chicago, IL',
+        destination: 'Denver, CO',
+        departure_time: initialDeparture.toISOString(),
+        load_weight_lbs: 36000,
+        sample_interval_miles: 25,
+        weather_mode: 'live',
+        empty_high_profile: false,
+        include_hos_breaks: false,
+      },
+      false,
+    );
   }, [handlePlanTrip]);
 
   // Smooth fractional-hour highway driving animation
@@ -467,7 +508,12 @@ export function App() {
       />
 
       <RiskRulesModal open={rulesModalOpen} onClose={() => setRulesModalOpen(false)} />
-      <TruckLoadingOverlay visible={loading} truckType={truckType} />
+      <RouteOrbitalLoader
+        visible={orbitalLoaderVisible}
+        originLabel={loaderRoutePair.origin}
+        destinationLabel={loaderRoutePair.destination}
+        onDismiss={() => setOrbitalLoaderVisible(false)}
+      />
     </div>
   );
 }
